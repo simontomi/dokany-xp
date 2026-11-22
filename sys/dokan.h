@@ -416,6 +416,8 @@ typedef struct _DokanVolumeControlBlock {
 // Flags for volume
 #define VCB_MOUNTED 0x00000004
 #define VCB_DISMOUNT_PENDING 0x00000008
+// XP port: set by the one DokanEventRelease call that tears the volume down
+#define VCB_RELEASE_CLAIMED 0x00000010
 
 // Flags for device
 #define DCB_DELETE_PENDING 0x00000001

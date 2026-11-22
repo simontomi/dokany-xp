@@ -351,6 +351,17 @@ NTSTATUS DokanEventRelease(__in_opt PREQUEST_CONTEXT RequestContext,
     return STATUS_SUCCESS;
   }
 
+  // XP port: VCB_DISMOUNT_PENDING is set only after the mount point is gone,
+  // so two callers (the unmount request, the mount manager's link-deleted
+  // notice, the keep-alive timeout) could both pass the checks above and both
+  // free the lookaside list and delete the device (bugcheck 0xA in
+  // ExDeleteLookasideListEx). Only the caller that sets this flag first goes on.
+  if (InterlockedOr((PLONG)&vcb->Flags, VCB_RELEASE_CLAIMED) &
+      VCB_RELEASE_CLAIMED) {
+    DokanLogInfo(&logger, L"Event release was claimed by another caller.");
+    return STATUS_SUCCESS;
+  }
+
   status = IoAcquireRemoveLock(&dcb->RemoveLock, RequestContext);
   if (!NT_SUCCESS(status)) {
     DokanLogError(&logger, status, L"IoAcquireRemoveLock failed in release.");
