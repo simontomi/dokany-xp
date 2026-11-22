@@ -72,6 +72,34 @@ VOID DokanPopulatePartitionInfoEx(__out PPARTITION_INFORMATION_EX Info) {
   Info->PartitionNumber = 0;
 }
 
+// XP port: the volume release that an external deletion of the mount point
+// starts. IOCTL_MOUNTDEV_LINK_DELETED arrives with the disk device's remove
+// lock held (DiskDeviceControlWithLock), and DokanEventRelease waits for that
+// lock to drain (IoReleaseRemoveLockAndWait), so a release from inside the
+// IOCTL waits for itself forever. The release runs here instead, after the
+// IOCTL is done. The queued work item keeps the volume device.
+static VOID DokanLinkDeletedReleaseWorker(__in PDEVICE_OBJECT DeviceObject,
+                                          __in_opt PVOID Context) {
+  PIO_WORKITEM workItem = (PIO_WORKITEM)Context;
+
+  DokanEventRelease(NULL, DeviceObject);
+  IoFreeWorkItem(workItem);
+}
+
+static NTSTATUS DokanQueueLinkDeletedRelease(__in PDokanVCB Vcb) {
+  DOKAN_INIT_LOGGER(logger, Vcb->DeviceObject->DriverObject, 0);
+  PIO_WORKITEM workItem = IoAllocateWorkItem(Vcb->DeviceObject);
+
+  if (workItem == NULL) {
+    return DokanLogError(&logger, STATUS_INSUFFICIENT_RESOURCES,
+                         L"No work item for the release after link deletion.");
+  }
+  DokanLogInfo(&logger, L"Queueing the release after link deletion.");
+  IoQueueWorkItem(workItem, DokanLinkDeletedReleaseWorker, DelayedWorkQueue,
+                  workItem);
+  return STATUS_SUCCESS;
+}
+
 NTSTATUS
 DiskDeviceControl(__in PREQUEST_CONTEXT RequestContext,
                   __in PDEVICE_OBJECT DeviceObject) {
@@ -472,7 +500,7 @@ DiskDeviceControl(__in PREQUEST_CONTEXT RequestContext,
         DokanLogInfo(&logger,
                      L"Deleting the device even though it never had the mount "
                      L"point set.");
-        status = DokanEventRelease(RequestContext, vcb->DeviceObject);
+        status = DokanQueueLinkDeletedRelease(vcb);
         break;
       }
       if (!RtlEqualUnicodeString(dcb->MountPoint, &mountdevNameString,
@@ -483,7 +511,7 @@ DiskDeviceControl(__in PREQUEST_CONTEXT RequestContext,
                      dcb->MountPoint);
         break;
       }
-      status = DokanEventRelease(RequestContext, vcb->DeviceObject);
+      status = DokanQueueLinkDeletedRelease(vcb);
     } break;
 
     case IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: {
