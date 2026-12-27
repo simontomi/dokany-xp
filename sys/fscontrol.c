@@ -192,8 +192,10 @@ NTSTATUS DokanOplockRequest(__in PREQUEST_CONTEXT RequestContext) {
             FlagOn(inputBuffer->Flags, REQUEST_OPLOCK_INPUT_FLAG_REQUEST))
     ) {
 
-      DokanVCBLockRO(fcb->Vcb);
-      acquiredVcb = TRUE;
+      // XP port: without the VCB lock (upstream takes it, shared). Nothing here
+      // uses the VCB, and a section creation can hold the FCB lock until user
+      // mode answers it. Waiting for it with the VCB locked blocks the pull
+      // threads (see DokanFreeFCB), so the answer never arrives.
       DokanFCBLockRW(fcb);
       acquiredFcb = TRUE;
 
@@ -284,9 +286,6 @@ NTSTATUS DokanOplockRequest(__in PREQUEST_CONTEXT RequestContext) {
     //
     if (acquiredFcb) {
       DokanFCBUnlock(fcb);
-    }
-    if (acquiredVcb) {
-      DokanVCBUnlock(fcb->Vcb);
     }
   }
 

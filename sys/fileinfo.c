@@ -288,7 +288,7 @@ VOID DokanCompleteQueryInformation(__in PREQUEST_CONTEXT RequestContext,
         allInfo->PositionInformation.CurrentByteOffset =
             RequestContext->IrpSp->FileObject->CurrentByteOffset;
         allInfo->StandardInformation.DeletePending = deletePending;
-        DokanFCBLockRO(ccb->Fcb);
+        DokanXpLockFcbForCompletion(RequestContext, ccb->Fcb);
         RequestContext->Irp->IoStatus.Status = FillNameInformation(
             RequestContext, ccb->Fcb, &allInfo->NameInformation);
         DokanFCBUnlock(ccb->Fcb);
@@ -883,7 +883,7 @@ VOID DokanCompleteSetInformation(__in PREQUEST_CONTEXT RequestContext,
         DokanVCBLockRW(RequestContext->Vcb);
         vcbLocked = TRUE;
       }
-      DokanFCBLockRW(fcb);
+      DokanXpLockFcbForCompletion(RequestContext, fcb);
       fcbLocked = TRUE;
     }
 

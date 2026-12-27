@@ -207,6 +207,16 @@ DokanFreeFCB(__in PDokanVCB Vcb, __in PDokanFCB Fcb) {
   }
 
   DokanVCBLockRW(Vcb);
+  // XP port: another thread can open the file again while this one waits for
+  // the VCB lock. Then leave the FCB alone: a section creation of that opener
+  // holds the FCB lock until user mode answers it. Waiting for it with the VCB
+  // locked blocks the pull threads (a failed create comes here too), so the
+  // answer never arrives, and the timeout thread, so it never ends. Only a
+  // thread with the VCB locked raises OpenCount from 0, so a 0 seen here stays.
+  if (Fcb->OpenCount != 0) {
+    DokanVCBUnlock(Vcb);
+    return STATUS_SUCCESS;
+  }
   DokanFCBLockRW(Fcb);
 
   // Note that the OpenCount could theoretically be nonzero if incremented by

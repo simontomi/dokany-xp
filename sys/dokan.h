@@ -829,6 +829,10 @@ typedef struct _REQUEST_CONTEXT {
 
   // Whether if we are the top-level IRP.
   BOOLEAN IsTopLevelIrp;
+
+  // XP port: the FCB this thread has locked already for the completion of this
+  // request, or NULL (xp_defer.c).
+  PDokanFCB XpLockedFcb;
 } REQUEST_CONTEXT, *PREQUEST_CONTEXT;
 
 // IRP list which has pending status
@@ -1386,7 +1390,8 @@ void DokanDispatchCompletion(__in PDEVICE_OBJECT DeviceObject,
 
 // A reply whose completion takes the FCB resource that another thread owns
 // now: a worker thread completes it (DokanDispatchCompletion) and frees the
-// IRP entry. Returns TRUE when it went there; FALSE: complete it as before.
+// IRP entry. Returns TRUE when it went there; FALSE: complete it as before,
+// then call DokanXpReleaseUnusedFcbLock (the FCB may be locked already).
 BOOLEAN DokanXpDeferCompletionIfBusy(__in PIRP_ENTRY IrpEntry,
                                      __in PEVENT_INFORMATION EventInfo,
                                      __in ULONG EventInfoLength);
@@ -1395,6 +1400,14 @@ BOOLEAN DokanXpDeferCompletionIfBusy(__in PIRP_ENTRY IrpEntry,
 // (fails with STATUS_INSUFFICIENT_RESOURCES) of the timeout thread.
 BOOLEAN DokanXpDeferTimedOutIfBusy(__in PIRP_ENTRY IrpEntry,
                                    __in NTSTATUS CreateStatus);
+
+// The FCB lock (exclusive) of a completion: takes over the lock that the two
+// functions above left in the request, or waits for it.
+VOID DokanXpLockFcbForCompletion(__in PREQUEST_CONTEXT RequestContext,
+                                 __in PDokanFCB Fcb);
+
+// Unlocks the FCB when the completion ended without needing the lock.
+VOID DokanXpReleaseUnusedFcbLock(__in PREQUEST_CONTEXT RequestContext);
 
 // DokanCompleteCreate when caching ended (FCB unlocked): a worker thread
 // purges, then completes the IRP (RequestContext->DoNotComplete is set).

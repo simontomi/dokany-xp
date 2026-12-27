@@ -46,7 +46,7 @@ VOID DokanExecuteCleanup(__in PREQUEST_CONTEXT RequestContext) {
   fcb = ccb->Fcb;
   ASSERT(fcb != NULL);
 
-  DokanFCBLockRW(fcb);
+  DokanXpLockFcbForCompletion(RequestContext, fcb);
 
   InterlockedDecrement(&fcb->UncleanCount);
 

@@ -596,7 +596,12 @@ DokanCompleteIrp(__in PREQUEST_CONTEXT RequestContext) {
   while (!IsListEmpty(&forceCancelList)) {
     listHead = RemoveHeadList(&forceCancelList);
     irpEntry = CONTAINING_RECORD(listHead, IRP_ENTRY, ListEntry);
+    // XP port: as below, a pull thread never waits for a busy FCB lock.
+    if (DokanXpDeferTimedOutIfBusy(irpEntry, STATUS_CANCELLED)) {
+      continue;
+    }
     DokanCancelCreateIrp(&irpEntry->RequestContext, STATUS_CANCELLED);
+    DokanXpReleaseUnusedFcbLock(&irpEntry->RequestContext);
     DokanFreeIrpEntry(irpEntry);
   }
 
@@ -629,6 +634,7 @@ DokanCompleteIrp(__in PREQUEST_CONTEXT RequestContext) {
         continue;
       }
       DokanDispatchCompletion(RequestContext->DeviceObject, irpEntry, eventInfo);
+      DokanXpReleaseUnusedFcbLock(&irpEntry->RequestContext);
       offset += eventInfoSize;
     }
     DokanFreeIrpEntry(irpEntry);

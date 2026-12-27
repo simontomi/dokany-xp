@@ -166,6 +166,7 @@ ReleaseTimeoutPendingIrp(__in PDokanDCB Dcb) {
       irp->IoStatus.Information = 0;
       DokanCompleteIrpRequest(irp, STATUS_INSUFFICIENT_RESOURCES);
     }
+    DokanXpReleaseUnusedFcbLock(&irpEntry->RequestContext);
     DokanFreeIrpEntry(irpEntry);
   }
 

@@ -158,6 +158,17 @@ neither side changes anything for a partner that does not know them.
   resource, which a cached read holds while its page fault is in user mode).
   A size query of a cacheable file is answered from the FCB (fast I/O), so
   mapping it needs no round trip to user mode while the resource is held.
+  Four gaps closed on 2026-12-27 (programs that map files, open missing ones
+  and get killed stalled a volume with two pull threads within seconds):
+  `DokanFreeFCB` and the oplock requests waited for the FCB resource with the
+  VCB locked, which every failed create needs (`DokanFreeFCB` now looks at
+  `OpenCount` again first, oplock requests no longer lock the VCB); the
+  busy test gave the resource back before the completion took it (it keeps it
+  now); and a create that was cancelled before its reply arrived was completed
+  in the pull thread without the test. Before: a stall in 3 of 3 runs, seen in
+  a kernel debugger. After: none in 20 runs of 40 s on Vista x64 (T500) and 20
+  in the Windows 7 x64 VM. Still open: the completion of a rename locks the VCB
+  and then waits for the FCB resource.
 - **Lock debugging on 32-bit Windows.** `dokanctl /d 2` (`DOKAN_DEBUG_LOCK`)
   printed pointers with `%I64x` and crashed 32-bit Windows (bugcheck 0x8E) at
   its first "Stuck trying to lock" message; it prints them with `%p` now.

@@ -1319,7 +1319,7 @@ VOID DokanCompleteCreate(__in PREQUEST_CONTEXT RequestContext,
   fcb = ccb->Fcb;
   ASSERT(fcb != NULL);
 
-  DokanFCBLockRW(fcb);
+  DokanXpLockFcbForCompletion(RequestContext, fcb);
 
   ccb->UserContext = EventInfo->Context;
   RequestContext->Irp->IoStatus.Status = EventInfo->Status;

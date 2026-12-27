@@ -177,19 +177,60 @@ static PDokanFCB DokanXpCompletionFcb(__in PIRP_ENTRY IrpEntry) {
   return ccb->Fcb;
 }
 
-// TRUE when another thread owns the FCB resource now. (It can be taken right
-// after this answered FALSE; then the completion waits as before, for the
-// short time an ordinary lock holder keeps it.)
-static BOOLEAN DokanXpFcbBusy(__in PDokanFCB Fcb) {
+// TRUE when the completion of this request takes the VCB lock before the FCB
+// lock; it cannot start with the FCB locked.
+static BOOLEAN DokanXpCompletionLocksVcb(__in PREQUEST_CONTEXT RequestContext) {
+  FILE_INFORMATION_CLASS infoClass;
+  if (RequestContext->IrpSp->MajorFunction != IRP_MJ_SET_INFORMATION) {
+    return FALSE;
+  }
+  infoClass = RequestContext->IrpSp->Parameters.SetFile.FileInformationClass;
+  return infoClass == FileRenameInformation ||
+         infoClass == FileRenameInformationEx;
+}
+
+// TRUE when another thread owns the FCB resource now. FALSE: this thread has
+// it, and the completion takes it over (RequestContext->XpLockedFcb). Only
+// testing it is not enough: a section creation could take it before the
+// completion does, and keep it until user mode answers; with every pull thread
+// waiting there the volume stood until the request timed out (30 s). Seen on
+// Vista x64 (T500, 2026-12-27).
+// Only tested, as before: a rename (lock order), and with lock debugging on
+// (it counts the locks taken through its macros).
+static BOOLEAN DokanXpFcbBusy(__in PREQUEST_CONTEXT RequestContext,
+                              __in PDokanFCB Fcb) {
   BOOLEAN acquired;
   KeEnterCriticalRegion();
   acquired =
       ExAcquireResourceExclusiveLite(Fcb->AdvancedFCBHeader.Resource, FALSE);
   if (acquired) {
+    if (!DokanLockDebugEnabled() &&
+        !DokanXpCompletionLocksVcb(RequestContext)) {
+      RequestContext->XpLockedFcb = Fcb;
+      return FALSE;
+    }
     ExReleaseResourceLite(Fcb->AdvancedFCBHeader.Resource);
   }
   KeLeaveCriticalRegion();
   return !acquired;
+}
+
+VOID DokanXpLockFcbForCompletion(__in PREQUEST_CONTEXT RequestContext,
+                                 __in PDokanFCB Fcb) {
+  if (RequestContext->XpLockedFcb != NULL) {
+    ASSERT(RequestContext->XpLockedFcb == Fcb);
+    RequestContext->XpLockedFcb = NULL;
+    return;
+  }
+  DokanFCBLockRW(Fcb);
+}
+
+VOID DokanXpReleaseUnusedFcbLock(__in PREQUEST_CONTEXT RequestContext) {
+  PDokanFCB fcb = RequestContext->XpLockedFcb;
+  if (fcb != NULL) {
+    RequestContext->XpLockedFcb = NULL;
+    DokanResourceUnlock(fcb->AdvancedFCBHeader.Resource);
+  }
 }
 
 BOOLEAN DokanXpDeferCompletionIfBusy(__in PIRP_ENTRY IrpEntry,
@@ -204,7 +245,7 @@ BOOLEAN DokanXpDeferCompletionIfBusy(__in PIRP_ENTRY IrpEntry,
     return FALSE;
   }
   fcb = DokanXpCompletionFcb(IrpEntry);
-  if (fcb == NULL || !DokanXpFcbBusy(fcb)) {
+  if (fcb == NULL || !DokanXpFcbBusy(&IrpEntry->RequestContext, fcb)) {
     return FALSE;
   }
   deferred = DokanXpAllocateDeferred(IrpEntry->RequestContext.DeviceObject,
@@ -232,7 +273,7 @@ BOOLEAN DokanXpDeferTimedOutIfBusy(__in PIRP_ENTRY IrpEntry,
     return FALSE;
   }
   fcb = DokanXpCompletionFcb(IrpEntry);
-  if (fcb == NULL || !DokanXpFcbBusy(fcb)) {
+  if (fcb == NULL || !DokanXpFcbBusy(&IrpEntry->RequestContext, fcb)) {
     return FALSE;
   }
   deferred = DokanXpAllocateDeferred(
